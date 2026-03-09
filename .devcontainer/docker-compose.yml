@@ -1,0 +1,36 @@
+services:
+  workspace:
+    image: mcr.microsoft.com/devcontainers/base:ubuntu-22.04
+    volumes:
+      - ..:/workspace:cached
+    command: sleep infinity
+
+  frontend:
+    image: node:20-bookworm
+    working_dir: /workspace/frontend
+    volumes:
+      - ..:/workspace:cached
+    environment:
+      - NODE_ENV=development
+      - NEXT_TELEMETRY_DISABLED=1
+    command: >
+      sh -lc "corepack enable &&
+              pnpm install &&
+              pnpm dev"
+    ports:
+      - "3000:3000"
+
+  backend:
+    image: python:3.12-bookworm
+    working_dir: /workspace/backend
+    volumes:
+      - ..:/workspace:cached
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - PYTHONUNBUFFERED=1
+    command: >
+      sh -lc "python -m pip install -U pip &&
+              pip install -r requirements.txt &&
+              uvicorn main:app --host 0.0.0.0 --port 8000 --reload"
+    ports:
+      - "8000:8000"
