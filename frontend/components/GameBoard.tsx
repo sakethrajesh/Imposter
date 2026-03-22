@@ -44,6 +44,21 @@ export function GameBoard({ code, playerId, token }: GameBoardProps) {
   const start = () => wsRef.current?.start();
   const vote = (targetId: string) => wsRef.current?.vote(targetId);
   const lock = () => wsRef.current?.lock();
+  const createCategory = (categoryName: string) => wsRef.current?.createCategory(categoryName);
+  const setTheme = (categoryName: string) => wsRef.current?.setTheme(categoryName);
+  const addWord = (categoryName: string, word: string) =>
+    wsRef.current?.addWord(categoryName, word);
+  const requestReturnToLobby = () => wsRef.current?.requestReturnToLobby();
+
+  const exitGame = () => {
+    try {
+      localStorage.removeItem("imposter_player");
+    } catch {
+      // ignore
+    }
+    wsRef.current?.disconnect();
+    router.push("/");
+  };
 
   if (!state) {
     return (
@@ -63,7 +78,7 @@ export function GameBoard({ code, playerId, token }: GameBoardProps) {
     <div className="min-h-[100dvh] flex flex-col bg-background">
       <header className="safe-top px-4 py-3 flex items-center justify-between border-b-4 border-foreground bg-white">
         <button
-          onClick={() => router.push("/")}
+          onClick={exitGame}
           className="text-sm font-bold uppercase tracking-wider text-foreground"
         >
           Exit
@@ -79,6 +94,11 @@ export function GameBoard({ code, playerId, token }: GameBoardProps) {
             players={state.players}
             isHost={isHost}
             onStart={start}
+            selectedCategory={state.selectedCategory}
+            categories={state.categories}
+            onCreateCategory={createCategory}
+            onSelectTheme={setTheme}
+            onAddWord={addWord}
           />
         )}
 
@@ -101,6 +121,9 @@ export function GameBoard({ code, playerId, token }: GameBoardProps) {
             word={state.word}
             imposter={imposter}
             roundWinner={state.roundWinner}
+            onBackToLobby={requestReturnToLobby}
+            backToLobbyDisabled={state.returnRequests.includes(playerId)}
+            onExit={exitGame}
           />
         )}
       </main>

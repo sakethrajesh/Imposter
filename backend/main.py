@@ -89,6 +89,31 @@ async def websocket_endpoint(websocket: WebSocket, code: str):
             elif action == "lock":
                 if game_manager.lock_vote(code, player_id):
                     await ws_manager.broadcast_state(code)
+            elif action == "create_category":
+                name = msg.get("categoryName")
+                if isinstance(name, str) and game_manager.create_category(
+                    code, player_id, name
+                ):
+                    await ws_manager.broadcast_state(code)
+            elif action == "set_theme":
+                # Host selects which category/theme is used for the next round word.
+                name = msg.get("categoryName")
+                if isinstance(name, str) and game_manager.set_selected_category(
+                    code, player_id, name
+                ):
+                    await ws_manager.broadcast_state(code)
+            elif action == "add_word":
+                name = msg.get("categoryName")
+                word = msg.get("word")
+                if (
+                    isinstance(name, str)
+                    and isinstance(word, str)
+                    and game_manager.add_word(code, player_id, name, word)
+                ):
+                    await ws_manager.broadcast_state(code)
+            elif action == "request_return_to_lobby":
+                if game_manager.request_return_to_lobby(code, player_id):
+                    await ws_manager.broadcast_state(code)
     except WebSocketDisconnect:
         pass
     finally:

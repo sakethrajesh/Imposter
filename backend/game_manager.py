@@ -10,6 +10,7 @@ from typing import Optional
 GAME_PHASES = ("lobby", "playing", "reveal")
 MIN_PLAYERS = 3
 MAX_PLAYERS = 8
+PRESET_CATEGORIES = ("Sports", "History", "Pop Culture")
 
 
 def load_words() -> list[str]:
@@ -50,6 +51,12 @@ class GameManager:
                 {"id": player_id, "name": player_name, "isHost": True, "disconnected": False}
             ],
             "hostId": player_id,
+            # Categories (themes) for the word bank.
+            "categories": {},
+            # Host-selected category for choosing the next word.
+            "selectedCategory": PRESET_CATEGORIES[0] if PRESET_CATEGORIES else None,
+            # During reveal, players request to go back to the lobby.
+            "returnRequests": [],
             "votes": [],
             "lockedPlayers": [],
             "tieUnlock": False,
@@ -57,6 +64,33 @@ class GameManager:
             "imposterId": None,
             "roundWinner": None,
         }
+
+        # Seed preset categories with starter words so the host can pick immediately.
+        # Presets are not editable by players; only host-created categories are writable.
+        categories = self._games[code]["categories"]
+        for preset in PRESET_CATEGORIES:
+            categories[preset] = {
+                "words": [],
+                "createdBy": None,
+                "canEveryoneAdd": False,
+            }
+
+        pool = list(self._words or [])
+        if pool:
+            # Distribute pool words round-robin across preset categories.
+            for idx, w in enumerate(pool):
+                preset = PRESET_CATEGORIES[idx % len(PRESET_CATEGORIES)]
+                categories[preset]["words"].append(w)
+
+        # Default theme to the first preset if we seeded any words.
+        selected = None
+        for preset in PRESET_CATEGORIES:
+            if categories[preset]["words"]:
+                selected = preset
+                break
+        if selected:
+            self._games[code]["selectedCategory"] = selected
+
         return code, player_id, token
 
     def join_game(self, code: str, player_name: str) -> Optional[tuple[str, str]]:
@@ -110,7 +144,16 @@ class GameManager:
         if len(game["players"]) < MIN_PLAYERS:
             return False
 
-        word = random.choice(self._words)
+        selected = game.get("selectedCategory") or (PRESET_CATEGORIES[0] if PRESET_CATEGORIES else None)
+        categories = game.get("categories") or {}
+        category = categories.get(selected)
+        if not category:
+            return False
+        words = category.get("words") or []
+        if not words:
+            return False
+
+        word = random.choice(words)
         imposter = random.choice(game["players"])
         game["word"] = word
         game["imposterId"] = imposter["id"]
@@ -201,3 +244,138 @@ class GameManager:
             if p["id"] == player_id:
                 p["disconnected"] = disconnected
                 break
+
+        # Host transfer: if the host disconnects, promote another connected player.
+        if disconnected and player_id == game.get("hostId"):
+            active_players = [
+                p
+                for p in game.get("players") or []
+                if p.get("id") != player_id and not p.get("disconnected")
+            ]
+            if active_players:
+                new_host = random.choice(active_players)
+                game["hostId"] = new_host["id"]
+                for p in game.get("players") or []:
+                    p["isHost"] = p.get("id") == game["hostId"]
+
+    def create_category(self, code: str, player_id: str, category_name: str) -> bool:
+        """Create a new custom category (host-only, lobby phase)."""
+        game = self._games.get(code.upper())
+        if not game or game["phase"] != "lobby":
+            return False
+        if game.get("hostId") != player_id:
+            return False
+
+        name = (category_name or "").strip()
+        if not name or len(name) > 24:
+            return False
+
+        categories = game.setdefault("categories", {})
+        if name in categories:
+            return False
+
+        categories[name] = {
+            "words": [],
+            "createdBy": player_id,
+            "canEveryoneAdd": True,
+        }
+        return True
+
+    def set_selected_category(
+        self, code: str, player_id: str, category_name: str
+    ) -> bool:
+        """Host selects the category/theme used for the next round word."""
+        game = self._games.get(code.upper())
+        if not game or game["phase"] != "lobby":
+            return False
+        if game.get("hostId") != player_id:
+            return False
+
+        name = (category_name or "").strip()
+        if not name:
+            return False
+
+        categories = game.get("categories") or {}
+        if name not in categories:
+            return False
+
+        game["selectedCategory"] = name
+        return True
+
+    def add_word(
+        self,
+        code: str,
+        player_id: str,
+        category_name: str,
+        word: str,
+    ) -> bool:
+        """Add a word into a lobby category (connected players only)."""
+        game = self._games.get(code.upper())
+        if not game or game["phase"] != "lobby":
+            return False
+
+        # Only allow connected (non-disconnected) players to add.
+        if not any(
+            p["id"] == player_id and not p.get("disconnected")
+            for p in game.get("players") or []
+        ):
+            return False
+
+        cat_name = (category_name or "").strip()
+        w = " ".join(((word or "").strip()).split())
+        if not cat_name or not w:
+            return False
+        if len(w) > 32:
+            return False
+
+        categories = game.get("categories") or {}
+        category = categories.get(cat_name)
+        if not category:
+            return False
+        if not category.get("canEveryoneAdd", False):
+            return False
+
+        # Deduplicate case-insensitively.
+        existing_norm = {x.lower(): x for x in category.get("words") or []}
+        norm = w.lower()
+        if norm in existing_norm:
+            return True
+
+        category.setdefault("words", []).append(w)
+        return True
+
+    def request_return_to_lobby(self, code: str, player_id: str) -> bool:
+        """During reveal, record a player's request to return to lobby.
+
+        When all currently-connected players have requested, the game resets to lobby.
+        """
+        game = self._games.get(code.upper())
+        if not game or game["phase"] != "reveal":
+            return False
+
+        # Only connected players can request.
+        if not any(
+            p["id"] == player_id and not p.get("disconnected")
+            for p in game.get("players") or []
+        ):
+            return False
+
+        requests = game.setdefault("returnRequests", [])
+        if player_id not in requests:
+            requests.append(player_id)
+
+        active_ids = [p["id"] for p in game.get("players") or [] if not p.get("disconnected")]
+        requested_ids = set(requests)
+        if active_ids and all(pid in requested_ids for pid in active_ids):
+            # Reset round state back to lobby (keep categories/selectedCategory).
+            game["phase"] = "lobby"
+            game["votes"] = []
+            game["lockedPlayers"] = []
+            game["tieUnlock"] = False
+            game["word"] = None
+            game["imposterId"] = None
+            game["roundWinner"] = None
+            game["returnRequests"] = []
+            return True
+
+        return True

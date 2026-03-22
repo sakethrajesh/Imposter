@@ -14,6 +14,9 @@ interface ResultsOverlayProps {
   imposter: Player | undefined;
   roundWinner: "imposter" | "players";
   onPlayAgain?: () => void;
+  onBackToLobby?: () => void;
+  backToLobbyDisabled?: boolean;
+  onExit?: () => void;
 }
 
 export function ResultsOverlay({
@@ -21,6 +24,9 @@ export function ResultsOverlay({
   imposter,
   roundWinner,
   onPlayAgain,
+  onBackToLobby,
+  backToLobbyDisabled = false,
+  onExit,
 }: ResultsOverlayProps) {
   const imposterWon = roundWinner === "imposter";
 
@@ -56,10 +62,31 @@ export function ResultsOverlay({
           )}
         </div>
 
-        {onPlayAgain && (
-          <NeonButton variant="cyan" className="w-full" onClick={onPlayAgain}>
-            Play Again
-          </NeonButton>
+        {(onBackToLobby || onPlayAgain || onExit) && (
+          <div className="space-y-3">
+            {onBackToLobby && (
+              <NeonButton
+                variant="cyan"
+                className="w-full"
+                onClick={onBackToLobby}
+                disabled={backToLobbyDisabled}
+              >
+                Back to Lobby
+              </NeonButton>
+            )}
+
+            {onExit && (
+              <NeonButton variant="outline" className="w-full" onClick={onExit}>
+                Exit
+              </NeonButton>
+            )}
+
+            {onPlayAgain && (
+              <NeonButton variant="cyan" className="w-full" onClick={onPlayAgain}>
+                Play Again
+              </NeonButton>
+            )}
+          </div>
         )}
       </GlassCard>
     </div>

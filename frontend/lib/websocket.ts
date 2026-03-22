@@ -78,6 +78,22 @@ export class GameWebSocket {
     this.send("lock");
   }
 
+  createCategory(categoryName: string) {
+    this.send("create_category", { categoryName });
+  }
+
+  setTheme(categoryName: string) {
+    this.send("set_theme", { categoryName });
+  }
+
+  addWord(categoryName: string, word: string) {
+    this.send("add_word", { categoryName, word });
+  }
+
+  requestReturnToLobby() {
+    this.send("request_return_to_lobby");
+  }
+
   disconnect() {
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
